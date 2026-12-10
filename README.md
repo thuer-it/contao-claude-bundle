@@ -363,6 +363,8 @@ Prüfstand gegen eine Testinstallation in `pruefstand/`:
 
 Die Aufrufe stehen jeweils im Dateikopf.
 
+Neue Werkzeuge entstehen nach der Vorlage in [`docs/TOOL-BLUEPRINT.md`](docs/TOOL-BLUEPRINT.md).
+
 ## Lizenz
 
 LGPL-3.0-or-later
