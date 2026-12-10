@@ -1,5 +1,8 @@
 {
-    "name": "schachbulle/contao-claude-bundle",
+    "name": "thuer-it/contao-claude-bundle",
+    "replace": {
+        "schachbulle/contao-claude-bundle": "*"
+    },
     "type": "contao-bundle",
     "description": "Stellt eine Contao-Installation als MCP-Server für Claude bereit: Seiten, Artikel, Nachrichten, Dateien und Datensätze lesen und pflegen, immer mit den Rechten des eigenen Backend-Zugangs.",
     "keywords": [
@@ -10,7 +13,7 @@
         "ki",
         "redaktion"
     ],
-    "homepage": "https://github.com/Samson1964/contao-claude-bundle",
+    "homepage": "https://github.com/thuer-it/contao-claude-bundle",
     "license": "LGPL-3.0-or-later",
     "authors": [
         {
@@ -54,8 +57,7 @@
         }
     },
     "support": {
-        "issues": "https://github.com/Samson1964/contao-claude-bundle/issues",
-        "source": "https://github.com/Samson1964/contao-claude-bundle"
+        "source": "https://github.com/thuer-it/contao-claude-bundle"
     },
     "config": {
         "allow-plugins": {

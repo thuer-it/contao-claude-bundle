@@ -9,7 +9,7 @@ Rechte, nie mehr.
 
 Läuft unter Contao 5.3 bis 5.7 (Contao 4.13 wird in diesem Fork nicht mehr unterstützt).
 
-> **Stand: Fassung 0.5.** Lesende und schreibende Werkzeuge, Anmeldung über
+> **Stand: Fassung 0.6.** Lesende und schreibende Werkzeuge, Anmeldung über
 > OAuth 2.1 mit dem eigenen Backend-Zugang, Protokoll aller Schreibvorgänge und
 > ein Claude-Button in Backend und Frontend-Vorschau.
 
@@ -48,7 +48,7 @@ beide Protokollfassungen auf demselben Endpunkt: das Verfahren mit
 Über den Contao Manager oder per Composer:
 
 ```bash
-composer require schachbulle/contao-claude-bundle
+composer require thuer-it/contao-claude-bundle
 ```
 
 Danach die Datenbank aktualisieren (Contao Manager bzw. Installtool, oder
@@ -188,6 +188,7 @@ Als lesend gekennzeichnet (`readOnlyHint`), immer verfügbar.
 | `record_get` | Ein Datensatz mit den Feldern seiner Palette |
 | `record_history` | Versionen eines Datensatzes aus `tl_version`, auch den Inhalt einer Fassung |
 | `preview_url` | Öffentliche Adresse und Vorschauadresse von Seite, Artikel, Nachricht oder Termin |
+| `newsletter_count` | Zahl der aktiven, inaktiven und aller Abonnenten je Newsletter-Verteiler – nur Zahlen, die Abonnententabelle bleibt gesperrt |
 
 Die Ausgabe ist für Claude aufbereitet:
 

@@ -43,8 +43,9 @@ class ToolContractTest extends TestCase
 	}
 
 	/**
-	 * Es gibt genau die zwölf lesenden Werkzeuge der Ausbaustufe 1 und die
-	 * zehn schreibenden der Ausbaustufe 3.
+	 * Es gibt genau die zwölf lesenden Werkzeuge der Ausbaustufe 1, die
+	 * zehn schreibenden der Ausbaustufe 3, newsletter_count sowie
+	 * folder_create und file_move.
 	 */
 	public function testAllToolsPresent(): void
 	{
@@ -56,7 +57,7 @@ class ToolContractTest extends TestCase
 
 		sort($names);
 
-		$this->assertSame(array('article_list', 'content_create', 'content_list', 'content_update', 'dca_describe', 'file_list', 'file_meta_update', 'file_move', 'file_upload', 'folder_create', 'news_create', 'news_get', 'news_search', 'news_update', 'page_tree', 'preview_url', 'publish_toggle', 'record_delete', 'record_get', 'record_history', 'record_list', 'record_restore', 'record_save', 'site_info'), $names);
+		$this->assertSame(array('article_list', 'content_create', 'content_list', 'content_update', 'dca_describe', 'file_list', 'file_meta_update', 'file_move', 'file_upload', 'folder_create', 'news_create', 'news_get', 'news_search', 'news_update', 'newsletter_count', 'page_tree', 'preview_url', 'publish_toggle', 'record_delete', 'record_get', 'record_history', 'record_list', 'record_restore', 'record_save', 'site_info'), $names);
 	}
 
 	/**
@@ -114,7 +115,7 @@ class ToolContractTest extends TestCase
 
 		if ($tool instanceof AbstractWriteTool) {
 			$this->assertFalse($annotations->readOnlyHint);
-			$this->assertSame(\in_array($tool->getName(), array('record_delete', 'record_restore'), true), $annotations->destructiveHint);
+			$this->assertSame(\in_array($tool->getName(), array('file_move', 'record_delete', 'record_restore'), true), $annotations->destructiveHint);
 			$this->assertSame(AuthenticatedClient::SCOPE_WRITE, $tool->getRequiredScope());
 			// Ohne Einstellungen (Setter nicht aufgerufen) nie angeboten
 			$this->assertFalse($tool->isAvailable());

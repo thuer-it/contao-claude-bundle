@@ -172,8 +172,8 @@ class ServerFactory
 	 */
 	private static function bundleVersion(): string
 	{
-		return InstalledVersions::isInstalled('schachbulle/contao-claude-bundle')
-			? (string) InstalledVersions::getPrettyVersion('schachbulle/contao-claude-bundle')
+		return InstalledVersions::isInstalled('thuer-it/contao-claude-bundle')
+			? (string) InstalledVersions::getPrettyVersion('thuer-it/contao-claude-bundle')
 			: 'dev';
 	}
 }

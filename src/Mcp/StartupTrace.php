@@ -219,7 +219,7 @@ final class StartupTrace
 	 */
 	private function isInnocent(string $file): bool
 	{
-		if (str_starts_with($file, '[claude-bundle]') || str_contains($file, '/vendor/schachbulle/contao-claude-bundle/')) {
+		if (str_starts_with($file, '[claude-bundle]') || str_contains($file, '/vendor/thuer-it/contao-claude-bundle/')) {
 			return true;
 		}
 

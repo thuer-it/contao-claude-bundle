@@ -120,7 +120,7 @@ class SiteInfoTool extends AbstractReadTool
 				'host' => null === $request ? null : $request->getHost(),
 				'contao' => self::packageVersion('contao/core-bundle'),
 				'php' => \PHP_VERSION,
-				'bundle' => self::packageVersion('schachbulle/contao-claude-bundle'),
+				'bundle' => self::packageVersion('thuer-it/contao-claude-bundle'),
 			),
 			'user' => array(
 				'id' => (int) $user->id,
