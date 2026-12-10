@@ -1,6 +1,7 @@
 # Blueprint: Neues MCP-Werkzeug
 
-Grundvorlage für jedes neue Werkzeug in diesem Bundle (Contao 4.13 und 5.7).
+Grundvorlage für jedes neue Werkzeug in diesem Bundle (Contao 5.3 LTS und 5.7 LTS,
+`contao/core-bundle: ^5.3`).
 Ablauf: Abschnitt 1 prüfen → Spezifikation (Abschnitt 8) ausfüllen und
 freigeben lassen → bauen nach 2–6 → testen und veröffentlichen nach 7.
 
@@ -21,8 +22,12 @@ freigeben lassen → bauen nach 2–6 → testen und veröffentlichen nach 7.
       (nur `record_delete`, Schalter „Löschen erlauben“) nur bewusst ändern.
 - [ ] **Code auf dem Server?** Werkzeuge, die ausführbaren Code ablegen
       (Templates schreiben), nur nach ausdrücklicher Entscheidung.
-- [ ] **Beide Contao-Versionen?** Das Bundle läuft unter 4.13 und 5.7;
-      Unterschiede (Request-Token, Sitzung, SVG-Bereinigung) bedenken.
+- [ ] **Beide Contao-Versionen?** Das Bundle unterstützt 5.3 und 5.7.
+      Nutzt das Werkzeug etwas, das es erst ab 5.4 gibt, entweder für 5.3
+      nachbilden oder abschalten (`isAvailable()`). Wird 5.3 dauerhaft zu
+      aufwendig, steigt die Mindestversion auf `^5.7`.
+      Contao 4.13 wird nicht unterstützt; neue Werkzeuge brauchen keine
+      4.13-Zweige.
 
 ## 2. Gerüst und Namen
 
@@ -79,7 +84,7 @@ wenn Daten entfernt oder überschrieben werden (`isDestructive()`
 | `Data/ContentUrls`, `ContentElements` | Adressen, Elementtypen |
 | `Write/RecordWriter` | Anlegen, Ändern, Verstecken, Löschen, Wiederherstellen in drei Schichten (Prüfung → Contao → Protokoll), in einer Transaktion |
 | `Write/WriteDataContainer` | ferngesteuertes `DC_Table`: Callbacks, Widgets, Voter, Versionen, Cache-Tags; heute `create`, `edit`/`save`, `restoreVersion`, `delete` – **kein `cut`/`copy`** |
-| `Write/BackendEnvironment` | Anfrage als Backend-Aktion: GET/POST, Sitzung im Speicher, Request-Token (4.13) |
+| `Write/BackendEnvironment` | Anfrage als Backend-Aktion: GET/POST, Sitzung im Speicher, Request-Token (Altlast 4.13) |
 | `Write/CapturedRedirect` | Weiterleitungen von `DC_Table` abfangen |
 | `Write/ValueConverter` | Werte von Claude → Formularschreibweise |
 | `Write/ReferenceFinder` | Verweise vor dem Löschen (Insert-Tags, `jumpTo`, Einbindungen, Kinddatensätze) |
@@ -136,7 +141,8 @@ Werkzeug daran vorbei zu bauen.
 - [ ] `tests/Tool/ToolContractTest.php`: Werkzeug in `testAllToolsPresent`
       aufnehmen; bei `destructive` die Liste in `testMetadata` ergänzen.
 - [ ] Eigene Unit-Tests: Erfolg, jede Fehlermeldung, Rechte verweigert,
-      Sperrliste, Wächter, beide Contao-Versionen wo es abweicht.
+      Sperrliste, Wächter.
+- [ ] Wo sich 5.3 und 5.7 unterscheiden: auf beiden prüfen.
 - [ ] Prüfstand (`pruefstand/`): Daten in `testdaten.php`, Proben in
       `mcp-probe.php`, bei Schreibrechten `schreib-probe*.php`.
 - [ ] Alle Tests grün, dann Live-Probe auf einer Testinstallation
