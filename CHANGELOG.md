@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 1.0.1 (2026-12-10)
+
+* Change: Andreas Thür in der composer.json als Autor ergänzt
+
 ## Version 1.0.0 (2026-12-10, Fork thuer-it)
 
 * Add: `folder_create` legt einen Ordner unter files/ an (eine Ebene, in den Dateifreigaben, Recht „Dateien hochladen“)
