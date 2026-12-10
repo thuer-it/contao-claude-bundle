@@ -188,6 +188,7 @@ Als lesend gekennzeichnet (`readOnlyHint`), immer verfügbar.
 | `record_get` | Ein Datensatz mit den Feldern seiner Palette |
 | `record_history` | Versionen eines Datensatzes aus `tl_version`, auch den Inhalt einer Fassung |
 | `preview_url` | Öffentliche Adresse und Vorschauadresse von Seite, Artikel, Nachricht oder Termin |
+| `page_preview` | Gerendertes Frontend einer Seite wie in der Vorschau mit „Unveröffentlichte anzeigen“: Titel, Meta-Angaben, Überschriften und Haupttext (`summary`) oder das HTML (`html`); Weiterleitungen und Fehler werden gemeldet |
 | `newsletter_count` | Zahl der aktiven, inaktiven und aller Abonnenten je Newsletter-Verteiler – nur Zahlen, die Abonnententabelle bleibt gesperrt |
 
 Die Ausgabe ist für Claude aufbereitet:

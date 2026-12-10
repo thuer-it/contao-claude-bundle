@@ -153,7 +153,7 @@ check(202 === $note['status'], 'notifications/initialized → 202', (string) $no
 
 $list = rpc($url, $token, $session, array('jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list'));
 $names = array_column($list['json']['result']['tools'] ?? array(), 'name');
-$readTools = array('site_info', 'page_tree', 'article_list', 'content_list', 'news_search', 'news_get', 'file_list', 'dca_describe', 'record_list', 'record_get', 'record_history', 'preview_url');
+$readTools = array('site_info', 'page_tree', 'article_list', 'content_list', 'news_search', 'news_get', 'file_list', 'dca_describe', 'record_list', 'record_get', 'record_history', 'preview_url', 'page_preview');
 // Mit freigegebenem Schreiben kommen die schreibenden Werkzeuge dazu
 check(array() === array_diff($readTools, $names), 'tools/list mit allen lesenden Werkzeugen', \count($names).': '.implode(', ', $names));
 
@@ -178,8 +178,10 @@ foreach ($probes as $probe) {
 	$isError = (bool) ($result['isError'] ?? false);
 	$text = (string) ($result['content'][0]['text'] ?? json_encode($call['json']['error'] ?? $call['body'], JSON_UNESCAPED_UNICODE));
 	$expectError = (bool) ($probe['expectError'] ?? false);
+	// Optional: Der Text der Antwort muss diese Zeichenfolge enthalten
+	$contains = !isset($probe['expectContains']) || str_contains(str_replace('\\/', '/', $text), $probe['expectContains']);
 
-	check(200 === $call['status'] && null !== $result && $isError === $expectError, $probe['label'] ?? $probe['tool'], ($isError ? 'isError: ' : '').mb_substr(str_replace("\n", ' ', $text), 0, null === $only ? 160 : null));
+	check(200 === $call['status'] && null !== $result && $isError === $expectError && $contains, $probe['label'] ?? $probe['tool'], ($isError ? 'isError: ' : '').mb_substr(str_replace("\n", ' ', $text), 0, null === $only ? 160 : null));
 }
 
 echo "\n$ok bestanden, $fail fehlgeschlagen\n";
