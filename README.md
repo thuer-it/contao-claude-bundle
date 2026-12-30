@@ -217,6 +217,8 @@ verbunden war, muss die Verbindung einmal trennen und neu verbinden.
 | `news_create` | Nachricht anlegen, auf Wunsch gleich mit Textelement |
 | `news_update` | Felder einer Nachricht ändern |
 | `record_save` | Datensatz einer beliebigen Tabelle anlegen (ohne `id`) oder ändern (mit `id`), auch in eigenen Erweiterungen |
+| `entity_move` | Datensatz umsortieren oder in einen anderen Elterndatensatz verschieben (`afterId`, `beforeId`, `position`, `parentId`); Kinder und Unterseiten ziehen mit |
+| `entity_duplicate` | Datensatz samt Kinddatensätzen kopieren, auf Wunsch mit geänderten Feldern (`values`) und bei Seiten mit Unterseiten (`withSubpages`); `dryRun` zählt nur |
 | `record_restore` | Frühere Version wiederherstellen (Versionen liefert `record_history`) |
 | `file_upload` | Neue Datei in einen vorhandenen Ordner legen, als Base64 oder von einer öffentlichen https-Adresse, auf Wunsch mit Titel und Alternativtext |
 | `file_meta_update` | Titel, Alternativtext, Bildunterschrift, Link einer Datei für eine Sprache setzen |
@@ -230,8 +232,16 @@ Felddefinition (Pflichtfeld, Optionen, Zahlen, Dateitypen, geschützte Gruppen)
 und schreibt die Spalte; Rechte, `onsubmit_callback`, Version und Protokoll laufen
 wie sonst. Wiederholungen entfernen oder verschieben geht nur im Backend.
 
+`entity_move` legt wie das Backend keine Version an; die Antwort nennt dafür den
+alten Platz (`from`). `entity_duplicate` kopiert die Kinder nach Contaos Regeln
+und legt die Kopie immer unveröffentlicht an. Der Inhalt von PCT CustomElements
+wandert mit. Kinder in gesperrten Tabellen (etwa Newsletter-Abonnenten) werden
+ausgelassen und gemeldet. Alias, Startseiten-Haken und andere Felder, die Contao
+nie kopiert, sind in der Kopie leer oder neu erzeugt; mitkopierte Unterseiten und
+Nachrichten eines Archivs bekommen ihren Alias erst beim nächsten Speichern.
+
 **Gespeichert wird wie im Backend.** Die Werkzeuge nutzen Contaos eigenes
-`DC_Table` (Anlegen, Speichern, Löschen). Dadurch laufen dieselben Schritte wie
+`DC_Table` (Anlegen, Speichern, Verschieben, Kopieren, Löschen). Dadurch laufen dieselben Schritte wie
 beim Klick auf „Speichern“:
 
 - `onload_callback` mit den Rechteprüfungen, auch denen eigener Erweiterungen

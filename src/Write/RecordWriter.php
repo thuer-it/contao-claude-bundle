@@ -20,12 +20,14 @@ use Contao\Widget;
 use Doctrine\DBAL\Connection;
 use Mcp\Exception\ToolCallException;
 use Psr\Log\LoggerInterface;
+use Schachbulle\ContaoClaudeBundle\Data\CustomElements;
 use Schachbulle\ContaoClaudeBundle\Data\TableAccess;
 use Schachbulle\ContaoClaudeBundle\Security\Permissions;
 use Schachbulle\ContaoClaudeBundle\Settings\Settings;
 
 /**
- * Legt Datensätze an, ändert, versteckt, löscht und stellt sie wieder her.
+ * Legt Datensätze an, ändert, verschiebt, kopiert, versteckt, löscht und
+ * stellt sie wieder her.
  *
  * Jeder Vorgang läuft in drei Schichten:
  *
@@ -192,6 +194,181 @@ class RecordWriter
 
 			$parentTable = $this->getRowParentTable($dca, $row);
 			$this->saveValues($table, $id, $values, $parentTable, (int) ($row['pid'] ?? 0), false, $columns);
+		});
+	}
+
+	/**
+	 * Verschiebt einen Datensatz: andere Position oder anderer Elterndatensatz.
+	 *
+	 * Kinder bleiben am Datensatz und ziehen mit. Contao legt dabei keine
+	 * Version an; die Rückgabe nennt deshalb den alten Platz.
+	 *
+	 * @param string      $tool        Werkzeugname für das Protokoll
+	 * @param string      $table       Tabelle
+	 * @param int         $id          ID des Datensatzes
+	 * @param int|null    $parentId    Neuer Elterndatensatz, null: der bisherige
+	 *                                 bzw. der des Bezugsdatensatzes
+	 * @param string|null $parentTable Neue Elterntabelle, nur bei wechselnder Elterntabelle
+	 * @param string|null $position    start, end, before oder after
+	 * @param int|null    $afterId     Datensatz, hinter den verschoben wird
+	 * @param int|null    $beforeId    Datensatz, vor den verschoben wird
+	 *
+	 * @return array{from: array<string, mixed>, to: array<string, mixed>, nowPublic: bool} Alter und neuer
+	 *                                 Platz, und ob der Datensatz dadurch öffentlich wurde
+	 *
+	 * @throws ToolCallException Mit dem Grund, wenn etwas nicht erlaubt oder ungültig ist
+	 */
+	public function move(string $tool, string $table, int $id, ?int $parentId = null, ?string $parentTable = null, ?string $position = null, ?int $afterId = null, ?int $beforeId = null): array
+	{
+		return $this->guard($tool, $table, static fn (): int => $id, array('pid', 'sorting'), function () use ($table, $id, $parentId, $parentTable, $position, $afterId, $beforeId): array {
+			$dca = $this->assertWritable($table, 'update');
+
+			if (($dca['config']['notSortable'] ?? false) || !isset($dca['fields']['pid'])) {
+				throw new ToolCallException(sprintf('In %s lassen sich keine Datensätze verschieben.', $table));
+			}
+
+			if (null === $parentId && null === $position && null === $afterId && null === $beforeId) {
+				throw new ToolCallException('Es fehlt das Ziel: position, afterId, beforeId oder parentId.');
+			}
+
+			$row = $this->loadRow($table, $id);
+			$oldTable = $this->getRowParentTable($dca, $row);
+			$oldId = (int) $row['pid'];
+			[$newTable, $newId, $position, $reference] = $this->resolveTarget($table, $dca, $row, $parentId, $parentTable, $position ?? (null === $afterId && null === $beforeId ? 'end' : null), $afterId, $beforeId);
+
+			if ($reference === $id) {
+				throw new ToolCallException('Ein Datensatz kann nicht vor oder hinter sich selbst stehen.');
+			}
+
+			if (!isset($dca['fields']['sorting']) && $newId === $oldId && $newTable === $oldTable) {
+				throw new ToolCallException(sprintf('%s hat keine eigene Reihenfolge (die Liste ist nach Feldwerten sortiert); verschieben geht nur in einen anderen Elterndatensatz (parentId).', $table));
+			}
+
+			$this->assertNoCycle($table, $dca, $id, $newTable, $newId);
+
+			$nowPublic = $this->isRowVisible($dca, $row) && $this->isBranchHidden($table, $dca, $oldTable, $oldId) && !$this->isBranchHidden($table, $dca, $newTable, $newId);
+
+			if ($nowPublic && !$this->settings->isPublishEnabled()) {
+				throw new ToolCallException('Der Datensatz käme aus einem unveröffentlichten in einen veröffentlichten Elterndatensatz und wäre sofort öffentlich; Veröffentlichen ist für Claude nicht freigegeben.');
+			}
+
+			$from = $this->describePlace($table, $dca, $id, $oldTable, $oldId);
+			[$mode, $pid] = $this->resolvePosition($table, $dca, $newTable, $newId, $position, $reference, $id);
+			$module = $this->findModule($table, $newTable);
+			$get = array('do' => $module[0], 'table' => $table, 'act' => 'cut', 'id' => $id, 'mode' => $mode, 'pid' => $pid);
+
+			$this->withParentTable($table, $dca, $newTable, fn () => $this->environment->run(
+				$get,
+				array(),
+				$table,
+				$newId,
+				static fn () => (new WriteDataContainer($table, $module[1]))->moveRecord($id, $oldTable),
+			));
+
+			$moved = $this->connection->fetchAssociative('SELECT * FROM '.$table.' WHERE id = ?', array($id)) ?: array();
+
+			if ((int) ($moved['pid'] ?? -1) !== $newId || $this->getRowParentTable($dca, $moved) !== $newTable) {
+				throw new ToolCallException('Contao hat den Datensatz nicht verschoben.');
+			}
+
+			return array('from' => $from, 'to' => $this->describePlace($table, $dca, $id, $newTable, $newId), 'nowPublic' => $nowPublic);
+		});
+	}
+
+	/**
+	 * Kopiert einen Datensatz samt Kinddatensätzen.
+	 *
+	 * Die Kopie ist wie jeder neue Datensatz unveröffentlicht. Kinder in
+	 * gesperrten Tabellen (etwa Newsletter-Abonnenten) werden nicht kopiert.
+	 *
+	 * @param string               $tool         Werkzeugname für das Protokoll
+	 * @param string               $table        Tabelle
+	 * @param int                  $id           ID des Originals
+	 * @param array<string, mixed> $values       Felder, die in der Kopie anders lauten sollen
+	 * @param int|null             $parentId     Elterndatensatz der Kopie, null: der des Originals
+	 *                                           bzw. des Bezugsdatensatzes
+	 * @param string|null          $parentTable  Elterntabelle, nur bei wechselnder Elterntabelle
+	 * @param string|null          $position     start, end, before oder after; Vorgabe hinter dem
+	 *                                           Original, bei anderem Elterndatensatz am Ende
+	 * @param int|null             $afterId      Datensatz, hinter dem eingefügt wird
+	 * @param int|null             $beforeId     Datensatz, vor dem eingefügt wird
+	 * @param bool                 $withSubpages Bei Bäumen (tl_page) auch die Unterseiten
+	 * @param bool                 $dryRun       Nur prüfen und zählen
+	 * @param callable(int): void|null $onCopied Läuft nach dem Kopieren in derselben Transaktion
+	 *
+	 * @return array{id: int, copied: array<string, int>, skipped: array<string, int>, incomplete: bool} ID der Kopie
+	 *                                           (0 bei dryRun), Anzahl je Tabelle, nicht kopierte gesperrte Kinder
+	 *                                           und ob Inhalte von CustomElements fehlen
+	 *
+	 * @throws ToolCallException Mit dem Grund, wenn etwas nicht erlaubt oder ungültig ist
+	 */
+	public function duplicate(string $tool, string $table, int $id, array $values = array(), ?int $parentId = null, ?string $parentTable = null, ?string $position = null, ?int $afterId = null, ?int $beforeId = null, bool $withSubpages = false, bool $dryRun = false, ?callable $onCopied = null): array
+	{
+		$logId = $id;
+
+		return $this->guard($tool, $table, static function () use (&$logId): int {
+			return $logId;
+		}, array_keys($values), function () use ($table, $id, $values, $parentId, $parentTable, $position, $afterId, $beforeId, $withSubpages, $dryRun, $onCopied, &$logId): array {
+			$dca = $this->assertWritable($table, 'create');
+
+			if (($dca['config']['closed'] ?? false) || ($dca['config']['notCopyable'] ?? false)) {
+				throw new ToolCallException(sprintf('In %s lassen sich keine Datensätze kopieren.', $table));
+			}
+
+			if ($withSubpages && !$this->isPlainTree($dca)) {
+				throw new ToolCallException(sprintf('%s ist kein Baum; withSubpages gibt es nur dort (etwa tl_page). Kinddatensätze werden immer mitkopiert.', $table));
+			}
+
+			$row = $this->loadRow($table, $id);
+			$this->assertFieldsWritable($table, $dca, $values, false);
+
+			if (null === $position && null === $parentId && null === $afterId && null === $beforeId) {
+				$afterId = $id;
+			}
+
+			[$newTable, $newPid, $position, $reference] = $this->resolveTarget($table, $dca, $row, $parentId, $parentTable, $position ?? (null === $afterId && null === $beforeId ? 'end' : null), $afterId, $beforeId);
+
+			if ($withSubpages || $newTable === $table) {
+				$this->assertNoCycle($table, $dca, $id, $newTable, $newPid);
+			}
+
+			[$source, $skipped] = $this->collectBranch($table, $id, $withSubpages);
+
+			if ($dryRun) {
+				return array('id' => 0, 'copied' => array_map('count', $source), 'skipped' => $skipped, 'incomplete' => false);
+			}
+
+			[$mode, $pid] = $this->resolvePosition($table, $dca, $newTable, $newPid, $position, $reference);
+			$module = $this->findModule($table, $newTable);
+			$get = array('do' => $module[0], 'table' => $table, 'act' => 'copy', 'id' => $id, 'mode' => $mode, 'pid' => $pid);
+
+			if ($withSubpages) {
+				$get['children'] = 1;
+			}
+
+			$newId = $this->withCopyRules(array_keys($skipped), fn (): int => $this->withParentTable($table, $dca, $newTable, fn (): int => $this->environment->run(
+				$get,
+				array(),
+				$table,
+				$newPid,
+				static fn (): int => (new WriteDataContainer($table, $module[1]))->copyRecord($id),
+			)));
+			$logId = $newId;
+
+			[$copy] = $this->collectBranch($table, $newId, $withSubpages);
+			$this->hideCopy($table, $dca, $newId, $copy, $this->isBranchHidden($table, $dca, $newTable, $newPid));
+			$this->saveValues($table, $newId, $values, $newTable, $newPid, true, array(), $row);
+
+			if (null !== $onCopied) {
+				$onCopied($newId);
+			}
+
+			return array(
+				'id' => $newId,
+				'copied' => array_map('count', $copy),
+				'skipped' => $skipped,
+				'incomplete' => $this->countCustomElements($copy) < $this->countCustomElements($source),
+			);
 		});
 	}
 
@@ -373,10 +550,12 @@ class RecordWriter
 	 * @param int                  $parentId    Elterndatensatz, für CURRENT_ID unter 4.13
 	 * @param bool                 $isNew       Ob der Datensatz gerade angelegt wurde
 	 * @param array<string, string> $columns     Bereits geprüfte Spalten ohne Eingabefeld
+	 * @param array<string, mixed>|null $original Bei einer Kopie das Original: Pflichtfelder,
+	 *                                            die schon dort leer sind, zählen nicht
 	 *
 	 * @throws ToolCallException Mit allen Feldfehlern
 	 */
-	private function saveValues(string $table, int $id, array $values, ?string $parentTable, int $parentId, bool $isNew, array $columns = array()): void
+	private function saveValues(string $table, int $id, array $values, ?string $parentTable, int $parentId, bool $isNew, array $columns = array(), ?array $original = null): void
 	{
 		$dca = $this->tableAccess->loadDca($table) ?? array();
 		$post = array();
@@ -388,7 +567,7 @@ class RecordWriter
 		$module = $this->findModule($table, $parentTable);
 		$get = array('do' => $module[0], 'table' => $table, 'act' => 'edit', 'id' => $id);
 
-		$this->withParentTable($table, $dca, $parentTable, fn () => $this->environment->run($get, $post, $table, $parentId, function () use ($table, $id, $dca, $values, $module, $isNew, $columns): void {
+		$this->withParentTable($table, $dca, $parentTable, fn () => $this->environment->run($get, $post, $table, $parentId, function () use ($table, $id, $dca, $values, $module, $isNew, $columns, $original): void {
 			$dc = new WriteDataContainer($table, $module[1]);
 			$dc->beginEdit($id);
 
@@ -412,8 +591,10 @@ class RecordWriter
 			// Beim ersten Speichern schickt das Backend jedes Feld der Palette ab,
 			// auch leere; erst dadurch laufen deren save_callback (etwa der, der
 			// den Alias aus der Überschrift erzeugt)
-			if ($isNew && array() === $errors) {
-				foreach ($this->findEmptyCallbackFields($table, $dca, $dc, $id, array_keys($values)) as $field) {
+			$callbackFields = $isNew && array() === $errors ? $this->findEmptyCallbackFields($table, $dca, $dc, $id, array_keys($values)) : array();
+
+			if (array() !== $callbackFields) {
+				foreach ($callbackFields as $field) {
 					$this->environment->setPost($field, '');
 					$error = $dc->saveField($field);
 
@@ -425,12 +606,21 @@ class RecordWriter
 
 			if (array() === $errors) {
 				foreach ($this->findEmptyMandatory($table, $dca, $dc, $id, array_keys($values)) as $field) {
-					$errors[] = sprintf('%s: Pflichtfeld ist leer.', $field);
+					if (null !== $original && self::isEmptyValue($original[$field] ?? null)) {
+						continue;
+					}
+
+					$errors[] = sprintf('%s: Pflichtfeld ist leer%s.', $field, null === $original ? '' : ' (Contao kopiert es nicht mit; in values angeben)');
 				}
 			}
 
 			if (array() !== $errors) {
-				throw new ToolCallException(($isNew ? 'Nicht angelegt' : 'Nicht gespeichert').", Contao hat Werte abgelehnt:\n- ".implode("\n- ", $errors));
+				throw new ToolCallException((null !== $original ? 'Nicht kopiert' : ($isNew ? 'Nicht angelegt' : 'Nicht gespeichert')).", Contao hat Werte abgelehnt:\n- ".implode("\n- ", $errors));
+			}
+
+			// Eine Kopie ohne geänderte Felder ist schon gespeichert
+			if (null !== $original && array() === $values && array() === $callbackFields && array() === $columns) {
+				return;
 			}
 
 			foreach ($columns as $column => $content) {
@@ -508,14 +698,26 @@ class RecordWriter
 				continue;
 			}
 
-			$value = StringUtil::deserialize($row[$field]);
-
-			if (\is_array($value) ? array() === array_filter($value, static fn ($entry): bool => '' !== $entry && null !== $entry) : '' === trim((string) $value)) {
+			if (self::isEmptyValue($row[$field])) {
 				$empty[] = $field;
 			}
 		}
 
 		return $empty;
+	}
+
+	/**
+	 * Prüft, ob ein gespeicherter Wert als leer gilt, auch eine Liste nur aus leeren Einträgen.
+	 *
+	 * @param mixed $value Wert aus der Datenbank
+	 *
+	 * @return bool true, wenn nichts darin steht
+	 */
+	private static function isEmptyValue($value): bool
+	{
+		$value = StringUtil::deserialize($value);
+
+		return \is_array($value) ? array() === array_filter($value, static fn ($entry): bool => '' !== $entry && null !== $entry) : '' === trim((string) $value);
 	}
 
 	/**
@@ -692,7 +894,7 @@ class RecordWriter
 			$config = $dca['fields'][$field] ?? null;
 
 			if (\in_array($field, self::SYSTEM_FIELDS, true)) {
-				$errors[] = sprintf('%s: verwaltet Contao selbst. Eltern und Position werden beim Anlegen angegeben.', $field);
+				$errors[] = sprintf('%s: verwaltet Contao selbst. Eltern und Position werden beim Anlegen angegeben, danach ändert sie entity_move.', $field);
 			} elseif (!\is_array($config)) {
 				$errors[] = sprintf('%s: gibt es in %s nicht.', $field, $table);
 			} elseif (!isset($readable[$field])) {
@@ -796,14 +998,16 @@ class RecordWriter
 	 * @param array<string, mixed> $dca         DCA der Tabelle
 	 * @param string|null          $parentTable Elterntabelle bei wechselnder Elterntabelle
 	 * @param int                  $parentId    Elterndatensatz (0 ohne)
-	 * @param string               $position    „end“, „start“ oder „after“
-	 * @param int|null             $afterId     Bezugsdatensatz bei „after“
+	 * @param string               $position    „end“, „start“, „after“ oder „before“
+	 * @param int|null             $afterId     Bezugsdatensatz bei „after“ und „before“
+	 * @param int                  $movedId     Datensatz, der gerade verschoben wird und
+	 *                                          deshalb nicht als Nachbar zählt
 	 *
 	 * @return array{0: int, 1: int} mode und pid für create()
 	 *
 	 * @throws ToolCallException Bei unbekannter Position oder fremdem Bezugsdatensatz
 	 */
-	private function resolvePosition(string $table, array $dca, ?string $parentTable, int $parentId, string $position, ?int $afterId): array
+	private function resolvePosition(string $table, array $dca, ?string $parentTable, int $parentId, string $position, ?int $afterId, int $movedId = 0): array
 	{
 		$hasPid = isset($dca['fields']['pid']) || null !== ($dca['config']['ptable'] ?? null);
 		$sortable = isset($dca['fields']['sorting']);
@@ -812,22 +1016,30 @@ class RecordWriter
 			return array(1, 0);
 		}
 
-		$siblings = 'pid = ?';
-		$params = array($parentId);
-
-		if (null !== $parentTable) {
-			$siblings .= " AND (ptable = ? OR (ptable = '' AND ? = 'tl_article'))";
-			$params[] = $parentTable;
-			$params[] = $parentTable;
-		}
+		[$siblings, $params] = self::siblingCondition($parentTable, $parentId);
+		$siblings .= ' AND id != ?';
+		$params[] = $movedId;
 
 		switch ($position) {
 			case 'start':
 				return array(2, $parentId);
 
 			case 'after':
+			case 'before':
 				if (null === $afterId || false === $this->connection->fetchOne('SELECT 1 FROM '.$table.' WHERE id = ? AND '.$siblings, array_merge(array($afterId), $params))) {
 					throw new ToolCallException(sprintf('Der Bezugsdatensatz %s liegt nicht unter demselben Elterndatensatz.', null === $afterId ? '(afterId fehlt)' : (string) $afterId));
+				}
+
+				if ($sortable) {
+					$this->separateSorting($table, $siblings, $params, $afterId);
+				}
+
+				if ('before' === $position) {
+					$previous = $sortable
+						? $this->connection->fetchOne('SELECT id FROM '.$table.' WHERE '.$siblings.' AND sorting < (SELECT sorting FROM '.$table.' WHERE id = ?) ORDER BY sorting DESC LIMIT 1', array_merge($params, array($afterId)))
+						: false;
+
+					return false === $previous ? array(2, $parentId) : array(1, (int) $previous);
 				}
 
 				return array(1, $afterId);
@@ -841,7 +1053,386 @@ class RecordWriter
 				return false === $last ? array(2, $parentId) : array(1, (int) $last);
 		}
 
-		throw new ToolCallException(sprintf('Unbekannte Position „%s“; erlaubt sind end, start und after.', $position));
+		throw new ToolCallException(sprintf('Unbekannte Position „%s“; erlaubt sind end, start, after und (beim Verschieben und Kopieren) before.', $position));
+	}
+
+	/**
+	 * Baut die Bedingung für alle Datensätze unter einem Elterndatensatz.
+	 *
+	 * @param string|null $parentTable Elterntabelle bei wechselnder Elterntabelle
+	 * @param int         $parentId    Elterndatensatz
+	 *
+	 * @return array{0: string, 1: list<int|string>} SQL und Parameter
+	 */
+	private static function siblingCondition(?string $parentTable, int $parentId): array
+	{
+		if (null === $parentTable) {
+			return array('pid = ?', array($parentId));
+		}
+
+		return array("pid = ? AND (ptable = ? OR (ptable = '' AND ? = 'tl_article'))", array($parentId, $parentTable, $parentTable));
+	}
+
+	/**
+	 * Nummeriert Geschwister neu, wenn der Bezugsdatensatz seinen Platz teilt.
+	 *
+	 * Bei gleichem sorting (etwa nach einem Import) fügt Contao sonst hinter
+	 * allen gleichrangigen ein statt direkt am Bezugsdatensatz. Contao
+	 * nummeriert selbst ebenso neu (Schritt 128), wenn kein Platz mehr ist.
+	 *
+	 * @param string           $table     Tabelle
+	 * @param string           $siblings  Bedingung für die Geschwister
+	 * @param list<int|string> $params    Deren Parameter
+	 * @param int              $reference Bezugsdatensatz
+	 */
+	private function separateSorting(string $table, string $siblings, array $params, int $reference): void
+	{
+		$same = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM '.$table.' WHERE '.$siblings.' AND sorting = (SELECT sorting FROM '.$table.' WHERE id = ?)', array_merge($params, array($reference)));
+
+		if ($same < 2) {
+			return;
+		}
+
+		foreach ($this->connection->fetchFirstColumn('SELECT id FROM '.$table.' WHERE '.$siblings.' ORDER BY sorting, id', $params) as $index => $id) {
+			$this->connection->executeStatement('UPDATE '.$table.' SET sorting = ? WHERE id = ?', array(($index + 1) * 128, $id));
+		}
+	}
+
+	/**
+	 * Bestimmt Elterndatensatz und Position für Verschieben und Kopieren.
+	 *
+	 * Ohne parentId gilt der Elterndatensatz des Bezugsdatensatzes, ohne
+	 * Bezugsdatensatz der bisherige.
+	 *
+	 * @param string               $table       Tabelle
+	 * @param array<string, mixed> $dca         DCA der Tabelle
+	 * @param array<string, mixed> $row         Der Datensatz, um den es geht
+	 * @param int|null             $parentId    Angegebener Elterndatensatz
+	 * @param string|null          $parentTable Angegebene Elterntabelle
+	 * @param string|null          $position    Angegebene Position, null: folgt aus dem Bezugsdatensatz
+	 * @param int|null             $afterId     Bezugsdatensatz für „after“
+	 * @param int|null             $beforeId    Bezugsdatensatz für „before“
+	 *
+	 * @return array{0: string|null, 1: int, 2: string, 3: int|null} Elterntabelle (nur bei wechselnder),
+	 *                                                               pid, Position und Bezugsdatensatz
+	 *
+	 * @throws ToolCallException Bei widersprüchlichen oder nicht freigegebenen Angaben
+	 */
+	private function resolveTarget(string $table, array $dca, array $row, ?int $parentId, ?string $parentTable, ?string $position, ?int $afterId, ?int $beforeId): array
+	{
+		if (null !== $afterId && null !== $beforeId) {
+			throw new ToolCallException('Nur afterId oder beforeId angeben, nicht beides.');
+		}
+
+		$reference = $afterId ?? $beforeId;
+		$implied = null !== $afterId ? 'after' : (null !== $beforeId ? 'before' : null);
+		$position ??= $implied ?? 'end';
+
+		if (\in_array($position, array('after', 'before'), true) ? $position !== $implied : null !== $implied) {
+			throw new ToolCallException(sprintf('position „%s“ passt nicht zu den Angaben: „after“ braucht afterId, „before“ braucht beforeId, „start“ und „end“ keines von beiden.', $position));
+		}
+
+		if (null === $parentId) {
+			if (null !== $parentTable && '' !== $parentTable) {
+				throw new ToolCallException('Zu parentTable fehlt parentId.');
+			}
+
+			$place = null === $reference ? $row : $this->loadRow($table, $reference);
+			$parentId = (int) ($place['pid'] ?? 0);
+			$parentTable = $this->getRowParentTable($dca, $place);
+		} elseif (null === $parentTable || '' === $parentTable) {
+			$parentTable = $this->getRowParentTable($dca, $row);
+		}
+
+		return array_merge($this->resolveParent($table, $dca, $parentId, $parentTable), array($position, $reference));
+	}
+
+	/**
+	 * Verhindert, dass ein Datensatz in seinen eigenen Unterbaum gerät.
+	 *
+	 * @param string               $table       Tabelle
+	 * @param array<string, mixed> $dca         DCA der Tabelle
+	 * @param int                  $id          Der Datensatz
+	 * @param string|null          $parentTable Ziel-Elterntabelle bei wechselnder Elterntabelle
+	 * @param int                  $parentId    Ziel-Elterndatensatz
+	 *
+	 * @throws ToolCallException Wenn das Ziel der Datensatz selbst ist oder darunter liegt
+	 */
+	private function assertNoCycle(string $table, array $dca, int $id, ?string $parentTable, int $parentId): void
+	{
+		$nested = null !== $parentTable;
+
+		if ($nested ? $parentTable !== $table : !$this->isPlainTree($dca)) {
+			return;
+		}
+
+		$seen = array();
+
+		while ($parentId > 0 && !isset($seen[$parentId])) {
+			if ($parentId === $id) {
+				throw new ToolCallException('Das Ziel ist der Datensatz selbst oder liegt in seinem eigenen Unterbaum.');
+			}
+
+			$seen[$parentId] = true;
+			$parent = $this->connection->fetchAssociative('SELECT * FROM '.$table.' WHERE id = ?', array($parentId));
+
+			if (false === $parent || ($nested && $table !== $parent['ptable'])) {
+				return;
+			}
+
+			$parentId = (int) $parent['pid'];
+		}
+	}
+
+	/**
+	 * Prüft, ob eine Tabelle ihre eigenen Datensätze als Baum führt (tl_page).
+	 *
+	 * @param array<string, mixed> $dca DCA der Tabelle
+	 *
+	 * @return bool true, wenn pid auf dieselbe Tabelle zeigt
+	 */
+	private function isPlainTree(array $dca): bool
+	{
+		return empty($dca['config']['ptable']) && empty($dca['config']['dynamicPtable']) && isset($dca['fields']['pid'], $dca['fields']['sorting'])
+			&& \in_array((int) ($dca['list']['sorting']['mode'] ?? 0), self::TREE_MODES, true);
+	}
+
+	/**
+	 * Beschreibt den Platz eines Datensatzes für die Rückgabe.
+	 *
+	 * @param string               $table       Tabelle
+	 * @param array<string, mixed> $dca         DCA der Tabelle
+	 * @param int                  $id          Der Datensatz
+	 * @param string|null          $parentTable Elterntabelle bei wechselnder Elterntabelle
+	 * @param int                  $parentId    Elterndatensatz
+	 *
+	 * @return array<string, mixed> parentTable, parentId und bei sortierbaren
+	 *                              Tabellen Platz (ab 1), Anzahl und Vorgänger
+	 */
+	private function describePlace(string $table, array $dca, int $id, ?string $parentTable, int $parentId): array
+	{
+		$place = array('parentTable' => $parentTable ?? ($dca['config']['ptable'] ?? null ?: $table), 'parentId' => $parentId);
+
+		if (isset($dca['fields']['sorting'])) {
+			[$siblings, $params] = self::siblingCondition($parentTable, $parentId);
+			$ids = array_map('intval', $this->connection->fetchFirstColumn('SELECT id FROM '.$table.' WHERE '.$siblings.' ORDER BY sorting, id', $params));
+			$index = (int) array_search($id, $ids, true);
+			$place += array('index' => $index + 1, 'count' => \count($ids), 'afterId' => $ids[$index - 1] ?? null);
+		}
+
+		return $place;
+	}
+
+	/**
+	 * Sammelt einen Datensatz und alles, was Contao mit ihm kopiert.
+	 *
+	 * Gleiche Regeln wie DC_Table::copyChildren(): alle Kindtabellen aus
+	 * ctable ohne doNotCopyRecords, Unterseiten nur auf Wunsch.
+	 *
+	 * @param string $table    Tabelle
+	 * @param int    $id       Der oberste Datensatz
+	 * @param bool   $withTree Bei Bäumen auch die untergeordneten Einträge
+	 *
+	 * @return array{0: array<string, list<int>>, 1: array<string, int>} IDs je Tabelle und die Anzahl
+	 *                                           der Kinder in gesperrten Tabellen
+	 */
+	private function collectBranch(string $table, int $id, bool $withTree): array
+	{
+		$branch = array($table => array($id));
+		$blocked = array();
+		$queue = array(array($table, $id));
+
+		while (null !== ($current = array_shift($queue))) {
+			[$parentTable, $parentId] = $current;
+			$children = array_values((array) ($GLOBALS['TL_DCA'][$parentTable]['config']['ctable'] ?? array()));
+
+			if ($withTree && $parentTable === $table) {
+				$children[] = $table;
+			}
+
+			foreach (array_unique($children) as $child) {
+				$dca = $this->tableAccess->loadDca($child);
+
+				if (null === $dca || ($dca['config']['doNotCopyRecords'] ?? false)) {
+					continue;
+				}
+
+				$dynamic = (bool) ($dca['config']['dynamicPtable'] ?? false);
+				$ids = $this->connection->fetchFirstColumn('SELECT id FROM '.$child.' WHERE pid = ?'.($dynamic ? ' AND ptable = ?' : ''), $dynamic ? array($parentId, $parentTable) : array($parentId));
+
+				if ($this->tableAccess->isBlocked($child)) {
+					// Auch ohne Treffer aufnehmen, damit withCopyRules() sie sicher auslässt
+					$blocked[$child] = ($blocked[$child] ?? 0) + \count($ids);
+					continue;
+				}
+
+				foreach (array_map('intval', $ids) as $childId) {
+					if (!\in_array($childId, $branch[$child] ?? array(), true)) {
+						$branch[$child][] = $childId;
+						$queue[] = array($child, $childId);
+					}
+				}
+			}
+		}
+
+		return array($branch, $blocked);
+	}
+
+	/**
+	 * Setzt für die Dauer des Kopierens zwei Regeln im DCA.
+	 *
+	 * Gesperrte Kindtabellen bleiben außen vor, und der Inhalt von PCT
+	 * CustomElements (eine Spalte in tl_content) wandert immer mit.
+	 *
+	 * @param list<string>      $blocked Gesperrte Kindtabellen
+	 * @param callable(): mixed $action  Das Kopieren
+	 *
+	 * @return mixed Das Ergebnis der Aktion
+	 */
+	private function withCopyRules(array $blocked, callable $action)
+	{
+		$previous = array();
+
+		foreach ($blocked as $table) {
+			$previous[$table] = $GLOBALS['TL_DCA'][$table]['config']['doNotCopyRecords'] ?? null;
+			$GLOBALS['TL_DCA'][$table]['config']['doNotCopyRecords'] = true;
+		}
+
+		$this->tableAccess->loadDca('tl_content');
+		$column = $GLOBALS['TL_DCA']['tl_content']['fields'][CustomElements::COLUMN] ?? null;
+
+		if (null !== $column) {
+			$GLOBALS['TL_DCA']['tl_content']['fields'][CustomElements::COLUMN]['eval']['doNotCopy'] = false;
+		}
+
+		try {
+			return $action();
+		} finally {
+			foreach ($previous as $table => $value) {
+				$GLOBALS['TL_DCA'][$table]['config']['doNotCopyRecords'] = $value;
+			}
+
+			if (null !== $column) {
+				$GLOBALS['TL_DCA']['tl_content']['fields'][CustomElements::COLUMN] = $column;
+			}
+		}
+	}
+
+	/**
+	 * Zählt die CustomElements mit Inhalt unter den gesammelten Datensätzen.
+	 *
+	 * @param array<string, list<int>> $branch IDs je Tabelle aus collectBranch()
+	 *
+	 * @return int Anzahl, 0 ohne die Erweiterung
+	 */
+	private function countCustomElements(array $branch): int
+	{
+		if (empty($branch['tl_content']) || !isset($GLOBALS['TL_DCA']['tl_content']['fields'][CustomElements::COLUMN])) {
+			return 0;
+		}
+
+		return (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_content WHERE id IN ('.implode(',', $branch['tl_content']).') AND '.CustomElements::COLUMN." != ''");
+	}
+
+	/**
+	 * Versteckt eine frische Kopie.
+	 *
+	 * Contao setzt published bei den eigenen Tabellen zurück, invisible aber
+	 * nicht. Die Kinder behalten ihre Sichtbarkeit, solange die Kopie selbst
+	 * versteckt ist. Hat die Tabelle kein solches Feld (Archive), werden die
+	 * Kinder mit published versteckt. Direkt in der Datenbank, weil die Kopie
+	 * noch keine Version hat und im Zweifel keine Feldfreigabe zählt.
+	 *
+	 * @param string                   $table        Tabelle
+	 * @param array<string, mixed>     $dca          DCA der Tabelle
+	 * @param int                      $id           Die Kopie
+	 * @param array<string, list<int>> $branch       Kopierte Datensätze aus collectBranch()
+	 * @param bool                     $parentHidden Ob schon der Elterndatensatz versteckt ist
+	 */
+	private function hideCopy(string $table, array $dca, int $id, array $branch, bool $parentHidden): void
+	{
+		if (isset($dca['fields']['published'])) {
+			$this->connection->executeStatement('UPDATE '.$table.' SET published = ? WHERE id IN ('.implode(',', $branch[$table]).')', array(self::unpublishedValue($dca)));
+		} elseif (isset($dca['fields']['invisible'])) {
+			if (!$parentHidden) {
+				$this->connection->executeStatement('UPDATE '.$table.' SET invisible = 1 WHERE id = ?', array($id));
+			}
+		} else {
+			foreach ($branch as $child => $ids) {
+				$childDca = $this->tableAccess->loadDca($child) ?? array();
+
+				if (isset($childDca['fields']['published'])) {
+					$this->connection->executeStatement('UPDATE '.$child.' SET published = ? WHERE id IN ('.implode(',', $ids).')', array(self::unpublishedValue($childDca)));
+				}
+			}
+		}
+	}
+
+	/**
+	 * Liefert den Wert für „nicht veröffentlicht“ passend zur Spalte.
+	 *
+	 * @param array<string, mixed> $dca DCA der Tabelle
+	 *
+	 * @return mixed '' bei char(1), 0 bei boolean
+	 */
+	private static function unpublishedValue(array $dca)
+	{
+		$value = Widget::getEmptyValueByFieldType($dca['fields']['published']['sql'] ?? array());
+
+		// Doctrine bände false ohne Typangabe als leeren Text
+		return \is_bool($value) ? (int) $value : $value;
+	}
+
+	/**
+	 * Prüft, ob ein Datensatz selbst auf sichtbar steht.
+	 *
+	 * @param array<string, mixed> $dca DCA der Tabelle
+	 * @param array<string, mixed> $row Der Datensatz
+	 *
+	 * @return bool true, wenn er sichtbar ist oder kein Feld dafür hat
+	 */
+	private function isRowVisible(array $dca, array $row): bool
+	{
+		foreach (self::PUBLISH_FIELDS as $field => $inverted) {
+			if (isset($dca['fields'][$field])) {
+				return $inverted !== (bool) ($row[$field] ?? false);
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Wie isParentHidden(), aber auch durch verschachtelte Elemente hindurch.
+	 *
+	 * @param string               $table       Tabelle
+	 * @param array<string, mixed> $dca         DCA der Tabelle
+	 * @param string|null          $parentTable Elterntabelle bei wechselnder Elterntabelle
+	 * @param int                  $parentId    Elterndatensatz
+	 *
+	 * @return bool true, wenn ein Elternelement oder der Elterndatensatz versteckt ist
+	 */
+	private function isBranchHidden(string $table, array $dca, ?string $parentTable, int $parentId): bool
+	{
+		$seen = array();
+
+		while ($parentTable === $table && !isset($seen[$parentId])) {
+			$seen[$parentId] = true;
+			$parent = $this->connection->fetchAssociative('SELECT * FROM '.$table.' WHERE id = ?', array($parentId));
+
+			if (false === $parent) {
+				return false;
+			}
+
+			if (!$this->isRowVisible($dca, $parent)) {
+				return true;
+			}
+
+			$parentTable = $this->getRowParentTable($dca, $parent);
+			$parentId = (int) $parent['pid'];
+		}
+
+		return $this->isParentHidden($table, $dca, $parentTable, $parentId);
 	}
 
 	/**

@@ -28,8 +28,8 @@ use Contao\Widget;
  * Erweiterungen), Prüfung jedes Wertes durch sein Widget (Pflichtfeld,
  * rgxp, Optionen, Länge), load_callback und save_callback, DC_Table::save()
  * mit Datumsumwandlung, unique und leeren Werten, onsubmit_callback,
- * Versionen und das Leeren der Cache-Tags. Anlegen und Löschen nutzen
- * create() und delete() unverändert, samt oncreate_callback, Position,
+ * Versionen und das Leeren der Cache-Tags. Anlegen, Löschen, Verschieben und
+ * Kopieren nutzen create(), delete(), cut() und copy() unverändert, samt oncreate_callback, Position,
  * Vorgabewerten, tl_undo und ondelete_callback.
  *
  * Abweichend vom Backend sind nur zwei Dinge:
@@ -329,6 +329,67 @@ class WriteDataContainer extends DC_Table
 	{
 		$this->intId = $id;
 		$this->delete(true);
+	}
+
+	/**
+	 * Verschiebt einen Datensatz über DC_Table::cut().
+	 *
+	 * Ziel und Position stehen in den GET-Parametern pid und mode, die
+	 * BackendEnvironment gesetzt hat. Contao prüft dabei Zyklen und den Voter,
+	 * vergibt sorting und ruft oncut_callback auf. Die Cache-Tags leert cut()
+	 * nicht; das geschieht hier für den alten und den neuen Elterndatensatz.
+	 *
+	 * @param int         $id             ID des Datensatzes
+	 * @param string|null $oldParentTable Bisherige Elterntabelle, nur bei
+	 *                                    wechselnder Elterntabelle
+	 */
+	public function moveRecord(int $id, ?string $oldParentTable): void
+	{
+		$this->intId = $id;
+
+		// cut() bricht bei fehlendem Leserecht still ab; hier wirft der Voter
+		if (null === $this->getCurrentRecord()) {
+			throw new \RuntimeException(sprintf('Den Datensatz %d in %s gibt es nicht.', $id, $this->strTable));
+		}
+
+		$parentTable = $GLOBALS['TL_DCA'][$this->strTable]['config']['ptable'] ?? null;
+		$GLOBALS['TL_DCA'][$this->strTable]['config']['ptable'] = $oldParentTable ?? $parentTable;
+
+		try {
+			$this->invalidateCacheTags();
+		} finally {
+			$GLOBALS['TL_DCA'][$this->strTable]['config']['ptable'] = $parentTable;
+		}
+
+		$this->cut(true);
+
+		self::clearCurrentRecordCache($id, $this->strTable);
+
+		$this->invalidateCacheTags();
+	}
+
+	/**
+	 * Kopiert einen Datensatz samt Kindern über DC_Table::copy().
+	 *
+	 * Contao leert dabei doNotCopy-, unique- und Kennwortfelder, prüft den
+	 * Voter und ruft oncopy_callback auf, auch für die Kinder.
+	 *
+	 * @param int $id ID des Originals
+	 *
+	 * @return int Die ID der Kopie
+	 *
+	 * @throws \RuntimeException Wenn Contao keine Kopie angelegt hat
+	 */
+	public function copyRecord(int $id): int
+	{
+		$this->intId = $id;
+		$newId = (int) $this->copy(true);
+
+		if ($newId < 1) {
+			throw new \RuntimeException('Contao hat keine Kopie angelegt, meist wegen eines Feldes, das nur einmal vorkommen darf.');
+		}
+
+		return $newId;
 	}
 
 	/**

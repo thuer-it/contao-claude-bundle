@@ -740,4 +740,39 @@ class CustomElements
 	{
 		return trim(html_entity_decode(strip_tags((string) $value), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 	}
+
+	/**
+	 * Versteckt die Schlusselemente, die PCT zu einem Umschlag selbst anlegt.
+	 *
+	 * Sie entstehen sichtbar direkt hinter dem Anfangselement. Bleibt dieses
+	 * versteckt, gäbe die Seite sonst ein Ende ohne Anfang aus.
+	 *
+	 * Bei anderen Elementtypen geschieht nichts.
+	 *
+	 * @param int $id ID des Anfangselements
+	 *
+	 * @return list<array{id: int, type: string}> Die Schlusselemente
+	 */
+	public function alignPartners(int $id): array
+	{
+		$row = $this->connection->fetchAssociative('SELECT type, pid, ptable, invisible FROM tl_content WHERE id = ?', array($id)) ?: array();
+		$partners = array();
+
+		if ('start' !== ($this->getSchema((string) ($row['type'] ?? ''))['wrapper'] ?? null)) {
+			return $partners;
+		}
+
+		foreach ($this->connection->fetchAllAssociative('SELECT id, type FROM tl_content WHERE id > ? AND pid = ? AND ptable = ? ORDER BY sorting', array($id, $row['pid'] ?? 0, $row['ptable'] ?? '')) as $partner) {
+			$schema = $this->getSchema((string) $partner['type']);
+
+			if (null === $schema || !\in_array($schema['wrapper'], array('stop', 'divider'), true)) {
+				continue;
+			}
+
+			$this->connection->executeStatement('UPDATE tl_content SET invisible = ? WHERE id = ?', array($row['invisible'], $partner['id']));
+			$partners[] = array('id' => (int) $partner['id'], 'type' => (string) $partner['type']);
+		}
+
+		return $partners;
+	}
 }

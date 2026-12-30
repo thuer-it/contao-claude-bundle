@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht
+
+* Add: Schreibendes Werkzeug `entity_move` sortiert Datensätze um oder hängt sie in einen anderen Elterndatensatz, über Contaos eigenes Verschieben mit Rechteprüfung an Quelle und Ziel; Zyklen werden abgewiesen, und ohne „Veröffentlichen erlauben“ kommt nichts Verstecktes durch Verschieben an die Öffentlichkeit
+* Add: Schreibendes Werkzeug `entity_duplicate` kopiert Datensätze samt Kinddatensätzen (Seiten auf Wunsch mit Unterseiten), unveröffentlicht und auf Wunsch mit geänderten Feldern; der Inhalt von PCT CustomElements wandert mit, `dryRun` zählt nur. Kinder in gesperrten Tabellen werden nicht kopiert
+
 ## Version 1.2.0 (2026-12-30)
 
 * Add: Lesendes Werkzeug `customelement_get` für die Erweiterung PCT CustomElements: Elementtypen, Aufbau (Gruppen, Felder, Pflichtangaben, Optionen) und Werte eines Elements nach Feldname. Ohne die Erweiterung gibt es das Werkzeug nicht
