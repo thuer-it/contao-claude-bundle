@@ -1,5 +1,12 @@
 # Changelog
 
+## Unveröffentlicht
+
+* Add: Lesendes Werkzeug `customelement_get` für die Erweiterung PCT CustomElements: Elementtypen, Aufbau (Gruppen, Felder, Pflichtangaben, Optionen) und Werte eines Elements nach Feldname. Ohne die Erweiterung gibt es das Werkzeug nicht
+* Add: Schreibendes Werkzeug `customelement_save` legt CustomElements an (unveröffentlicht) oder ändert einzelne Felder; wiederholbare Gruppen lassen sich erweitern, `dryRun` prüft nur. Geschützte Typen, Gruppen und Felder folgen den Freigaben der Erweiterung
+* Change: `content_list` zeigt bei CustomElements einen Textauszug und mit `full` die Werte nach Feldname
+* Fix: Optionslisten mit Wert und Beschriftung (etwa `tl_form_field.options`) kamen beim Schreiben als „Array“ an und führten zu einem Fehler
+
 ## Version 1.1.0 (2026-12-30)
 
 * Add: Lesendes Werkzeug `page_preview` rendert eine Seite wie die Contao-Vorschau mit „Unveröffentlichte anzeigen“ (interne Unteranfrage, kein HTTP, keine frei wählbare Adresse) und liefert Titel, Meta-Description, Robots, Canonical, Überschriften h1–h3 und bereinigten Haupttext oder das HTML (gekürzt ab 100 000 Zeichen); Weiterleitungen (auch Seiten vom Typ interne und externe Weiterleitung, mit Ziel), 401/403/404 und Seiten ohne Adresse werden gemeldet. Es gelten Sperrliste und Seitenfreigaben wie bei `preview_url`

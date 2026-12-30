@@ -275,6 +275,20 @@ class WriteDataContainer extends DC_Table
 	}
 
 	/**
+	 * Setzt eine Spalte ohne Eingabefeld, geschrieben und versioniert wird mit den übrigen.
+	 *
+	 * Für Inhalte, die eine Erweiterung in ihrer eigenen Maske verwaltet; der
+	 * Aufrufer hat den Wert schon geprüft.
+	 *
+	 * @param string $field Spaltenname
+	 * @param string $value Der Wert, wie er in der Datenbank steht
+	 */
+	public function setColumn(string $field, string $value): void
+	{
+		$this->arrSubmit[$field] = $value;
+	}
+
+	/**
 	 * Schließt das Bearbeiten ab, wie das Ende von edit().
 	 *
 	 * submit() prüft die neuen Werte mit dem DataContainer-Voter, schreibt

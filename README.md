@@ -190,6 +190,7 @@ Als lesend gekennzeichnet (`readOnlyHint`), immer verfügbar.
 | `preview_url` | Öffentliche Adresse und Vorschauadresse von Seite, Artikel, Nachricht oder Termin |
 | `page_preview` | Gerendertes Frontend einer Seite wie in der Vorschau mit „Unveröffentlichte anzeigen“: Titel, Meta-Angaben, Überschriften und Haupttext (`summary`) oder das HTML (`html`); Weiterleitungen und Fehler werden gemeldet |
 | `newsletter_count` | Zahl der aktiven, inaktiven und aller Abonnenten je Newsletter-Verteiler – nur Zahlen, die Abonnententabelle bleibt gesperrt |
+| `customelement_get` | Nur mit der Erweiterung PCT CustomElements: verfügbare Elementtypen, Aufbau eines Typs oder die Werte eines Elements nach Gruppe, Wiederholung und Feldname |
 
 Die Ausgabe ist für Claude aufbereitet:
 
@@ -212,6 +213,7 @@ verbunden war, muss die Verbindung einmal trennen und neu verbinden.
 | --- | --- |
 | `content_create` | Inhaltselement in einem Artikel, einer Nachricht, einem Termin … anlegen, am Ende, am Anfang oder hinter einem Element |
 | `content_update` | Felder eines Inhaltselements ändern, auch den Typ |
+| `customelement_save` | Nur mit der Erweiterung PCT CustomElements: Element anlegen oder einzelne Felder ändern, wiederholbare Gruppen erweitern, mit `dryRun` nur prüfen |
 | `news_create` | Nachricht anlegen, auf Wunsch gleich mit Textelement |
 | `news_update` | Felder einer Nachricht ändern |
 | `record_save` | Datensatz einer beliebigen Tabelle anlegen (ohne `id`) oder ändern (mit `id`), auch in eigenen Erweiterungen |
@@ -220,6 +222,13 @@ verbunden war, muss die Verbindung einmal trennen und neu verbinden.
 | `file_meta_update` | Titel, Alternativtext, Bildunterschrift, Link einer Datei für eine Sprache setzen |
 | `publish_toggle` | Veröffentlichen oder verstecken – nur mit Haken „Veröffentlichen erlauben“ |
 | `record_delete` | Löschen samt Kinddatensätzen, wiederherstellbar über System → Wiederherstellen – nur mit Haken „Löschen erlauben“ |
+
+`customelement_save` ist die Ausnahme zum folgenden Absatz: Die Werte liegen bei
+PCT CustomElements gesammelt in der Spalte `tl_content.pct_customelement`, die
+kein gewöhnliches Eingabefeld hat. Das Werkzeug prüft sie selbst gegen die
+Felddefinition (Pflichtfeld, Optionen, Zahlen, Dateitypen, geschützte Gruppen)
+und schreibt die Spalte; Rechte, `onsubmit_callback`, Version und Protokoll laufen
+wie sonst. Wiederholungen entfernen oder verschieben geht nur im Backend.
 
 **Gespeichert wird wie im Backend.** Die Werkzeuge nutzen Contaos eigenes
 `DC_Table` (Anlegen, Speichern, Löschen). Dadurch laufen dieselben Schritte wie

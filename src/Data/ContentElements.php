@@ -26,11 +26,13 @@ class ContentElements
 	 * @param TableAccess     $tableAccess Prüft tl_content und liefert die lesbaren Felder
 	 * @param RecordFormatter $formatter   Bereitet die Werte auf
 	 * @param Connection      $connection  Liest die Elemente
+	 * @param CustomElements  $customElements Macht Elemente von PCT CustomElements lesbar
 	 */
 	public function __construct(
 		private readonly TableAccess $tableAccess,
 		private readonly RecordFormatter $formatter,
 		private readonly Connection $connection,
+		private readonly CustomElements $customElements,
 	) {
 	}
 
@@ -63,8 +65,17 @@ class ContentElements
 		$elements = array();
 
 		foreach ($rows as $row) {
+			$schema = isset($fields[CustomElements::COLUMN]) ? $this->customElements->getSchema((string) $row['type']) : null;
+			$custom = null !== $schema && !$schema['locked'];
+
 			if ($full) {
-				$elements[] = $this->formatter->format($row, $this->tableAccess->getVisibleFields('tl_content', $dca, $row), true);
+				$element = $this->formatter->format($row, $this->tableAccess->getVisibleFields('tl_content', $dca, $row), true);
+
+				if ($custom) {
+					$element['customelement'] = $this->customElements->readValues($schema, $row[CustomElements::COLUMN] ?? null);
+				}
+
+				$elements[] = $element;
 				continue;
 			}
 
@@ -87,6 +98,14 @@ class ContentElements
 				if (isset($fields[$field]) && '' !== trim((string) ($row[$field] ?? ''))) {
 					$element['excerpt'] = RecordFormatter::excerpt($row[$field]);
 					break;
+				}
+			}
+
+			if ($custom && !isset($element['excerpt'])) {
+				$excerpt = $this->customElements->excerpt($schema, $row[CustomElements::COLUMN] ?? null);
+
+				if ('' !== $excerpt) {
+					$element['excerpt'] = $excerpt;
 				}
 			}
 

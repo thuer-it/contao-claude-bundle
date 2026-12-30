@@ -31,6 +31,7 @@ services:
             - '../../DependencyInjection/'
             - '../../Resources/'
             - '../../Backend/ConnectionsModule.php'
+            - '../../Data/CustomElementMapper.php'
             - '../../Mcp/HttpBridge.php'
             - '../../OAuth/OAuthClient.php'
             - '../../OAuth/OAuthException.php'
