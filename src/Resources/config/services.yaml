@@ -37,6 +37,7 @@ services:
             - '../../OAuth/Pkce.php'
             - '../../OAuth/RedirectUriMatcher.php'
             - '../../OAuth/Scopes.php'
+            - '../../Preview/RenderedPage.php'
             - '../../Security/AuthenticatedClient.php'
             - '../../Security/LoginFailedException.php'
             - '../../Write/CapturedRedirect.php'
