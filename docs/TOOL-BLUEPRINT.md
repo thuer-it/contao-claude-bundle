@@ -82,8 +82,8 @@ wenn Daten entfernt oder überschrieben werden (`isDestructive()`
 | `Data/PaletteResolver` | Felder der Palette je Typ |
 | `Data/RecordFormatter` | Ausgabe lesbar machen |
 | `Data/ContentUrls`, `ContentElements` | Adressen, Elementtypen |
-| `Write/RecordWriter` | Anlegen, Ändern, Verstecken, Löschen, Wiederherstellen in drei Schichten (Prüfung → Contao → Protokoll), in einer Transaktion |
-| `Write/WriteDataContainer` | ferngesteuertes `DC_Table`: Callbacks, Widgets, Voter, Versionen, Cache-Tags; heute `create`, `edit`/`save`, `restoreVersion`, `delete` – **kein `cut`/`copy`** |
+| `Write/RecordWriter` | Anlegen, Ändern, Verschieben, Kopieren, Verstecken, Löschen, Wiederherstellen in drei Schichten (Prüfung → Contao → Protokoll), in einer Transaktion |
+| `Write/WriteDataContainer` | ferngesteuertes `DC_Table`: Callbacks, Widgets, Voter, Versionen, Cache-Tags; heute `create`, `edit`/`save`, `restoreVersion`, `delete`, `cut` (`moveRecord`), `copy` (`copyRecord`) |
 | `Write/BackendEnvironment` | Anfrage als Backend-Aktion: GET/POST, Sitzung im Speicher, Request-Token (Altlast 4.13) |
 | `Write/CapturedRedirect` | Weiterleitungen von `DC_Table` abfangen |
 | `Write/ValueConverter` | Werte von Claude → Formularschreibweise |
@@ -92,7 +92,7 @@ wenn Daten entfernt oder überschrieben werden (`isDestructive()`
 | `Write/AuditLog` | Protokoll in `tl_claude_log` (nie Inhalte) |
 | `Write/ResultBuilder` | Antwort schreibender Werkzeuge |
 
-Fehlt eine Fähigkeit (z. B. `cut`/`copy`), den Baustein erweitern statt im
+Fehlt eine Fähigkeit, den Baustein erweitern statt im
 Werkzeug daran vorbei zu bauen.
 
 ## 5. Sicherheit und Schreibweg
@@ -144,7 +144,8 @@ Werkzeug daran vorbei zu bauen.
       Sperrliste, Wächter.
 - [ ] Wo sich 5.3 und 5.7 unterscheiden: auf beiden prüfen.
 - [ ] Prüfstand (`pruefstand/`): Daten in `testdaten.php`, Proben in
-      `mcp-probe.php`, bei Schreibrechten `schreib-probe*.php`.
+      `mcp-probe.php`, bei Schreibrechten `schreib-probe*.php`,
+      für Verschieben und Kopieren `verschiebe-probe.php`.
 - [ ] Alle Tests grün, dann Live-Probe auf einer Testinstallation
       (`composer require thuer-it/contao-claude-bundle:dev-<branch>`).
 - [ ] README (Abschnitt „Werkzeuge“) und CHANGELOG unter „Unveröffentlicht“.
@@ -181,11 +182,6 @@ Tests:          <Fälle>
 
 ## Anhang: geplante Werkzeuge (Kurznotizen)
 
-- `entity_move`: `position` `start|end|before|after`, optional neuer
-  Elterndatensatz; Zyklusprüfung; Contao versioniert Sortierung nicht.
-- `entity_duplicate`: Feldwerte für die Kopie gleich mitgeben (z. B. Titel)
-  spart einen Aufruf; Zahl der kopierten Datensätze melden; Archive und
-  Kalender kopieren alle Einträge. Braucht `copy` in `WriteDataContainer`.
 - `usage_find`: `ReferenceFinder` erweitern um Dateifelder, Insert-Tags mit
   Alias, Dateiinhalte (SCSS `@import`, CSS `url()`) und Templates; je
   Treffer die Bindungsart (`uuid|path|name|id`), damit Umbenennen und
