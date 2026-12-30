@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## Version 1.2.0 (2026-12-30)
 
 * Add: Lesendes Werkzeug `customelement_get` für die Erweiterung PCT CustomElements: Elementtypen, Aufbau (Gruppen, Felder, Pflichtangaben, Optionen) und Werte eines Elements nach Feldname. Ohne die Erweiterung gibt es das Werkzeug nicht
 * Add: Schreibendes Werkzeug `customelement_save` legt CustomElements an (unveröffentlicht) oder ändert einzelne Felder; wiederholbare Gruppen lassen sich erweitern, `dryRun` prüft nur. Geschützte Typen, Gruppen und Felder folgen den Freigaben der Erweiterung
