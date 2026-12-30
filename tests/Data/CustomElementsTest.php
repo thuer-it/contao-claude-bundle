@@ -26,14 +26,25 @@ class CustomElementsTest extends TestCase
 {
 	private const UUID = 'bf3da63a-4e5f-11e6-a1db-846f9ecd2861';
 
+	protected function setUp(): void
+	{
+		$GLOBALS['BE_FFL']['pct_customelement'] = 'x';
+	}
+
+	protected function tearDown(): void
+	{
+		unset($GLOBALS['BE_FFL']['pct_customelement']);
+	}
+
 	/**
 	 * Ohne die Erweiterung gibt es keine Elementtypen und keine Datenbankabfrage.
 	 */
 	public function testWithoutExtension(): void
 	{
+		unset($GLOBALS['BE_FFL']['pct_customelement']);
 		$connection = $this->createMock(Connection::class);
 		$connection->expects($this->never())->method($this->anything());
-		$elements = new CustomElements($connection, $this->createMock(Permissions::class), $this->createMock(RecordFormatter::class), $this->createMock(ValueConverter::class), array());
+		$elements = new CustomElements($connection, $this->createMock(Permissions::class), $this->createMock(RecordFormatter::class), $this->createMock(ValueConverter::class));
 
 		$this->assertFalse($elements->isInstalled());
 		$this->assertNull($elements->getSchema('menu'));
@@ -266,6 +277,6 @@ class CustomElementsTest extends TestCase
 		$converter = $this->createMock(ValueConverter::class);
 		$converter->method('toPost')->willReturn(self::UUID);
 
-		return new CustomElements($connection, $permissions, $formatter, $converter, array('pct_customelements' => 'x'));
+		return new CustomElements($connection, $permissions, $formatter, $converter);
 	}
 }

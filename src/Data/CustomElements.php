@@ -34,11 +34,6 @@ class CustomElements
 	public const COLUMN = 'pct_customelement';
 
 	/**
-	 * Name der Erweiterung unter den geladenen Bundles.
-	 */
-	private const MODULE = 'pct_customelements';
-
-	/**
 	 * @var array<string, array<string, mixed>|null> Zwischenspeicher je Elementtyp
 	 */
 	private array $schemas = array();
@@ -48,25 +43,26 @@ class CustomElements
 	 * @param Permissions         $permissions   Gruppen des Benutzers
 	 * @param RecordFormatter     $formatter     Macht Dateien und Texte lesbar
 	 * @param ValueConverter      $converter     Wandelt Dateipfade in UUIDs
-	 * @param array<string, mixed> $kernelBundles Geladene Bundles
 	 */
 	public function __construct(
 		private readonly Connection $connection,
 		private readonly Permissions $permissions,
 		private readonly RecordFormatter $formatter,
 		private readonly ValueConverter $converter,
-		private readonly array $kernelBundles = array(),
 	) {
 	}
 
 	/**
 	 * Gibt an, ob die Erweiterung installiert ist.
 	 *
+	 * Erkannt am Eingabefeld, das sie in ihrer config.php anmeldet. Das
+	 * hängt nicht davon ab, unter welchem Bundle-Namen sie geladen ist.
+	 *
 	 * @return bool true, wenn PCT CustomElements geladen ist
 	 */
 	public function isInstalled(): bool
 	{
-		return isset($this->kernelBundles[self::MODULE]);
+		return isset($GLOBALS['BE_FFL']['pct_customelement']);
 	}
 
 	/**

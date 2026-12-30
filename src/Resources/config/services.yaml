@@ -44,11 +44,6 @@ services:
             - '../../Write/CapturedRedirect.php'
             - '../../Write/WriteDataContainer.php'
 
-    # PCT CustomElements ist eine eigene, nicht vorausgesetzte Erweiterung
-    Schachbulle\ContaoClaudeBundle\Data\CustomElements:
-        arguments:
-            $kernelBundles: '%kernel.bundles%'
-
     # Den Dienst gibt es erst ab Contao 5; unter 4.13 bleibt das Argument null
     Schachbulle\ContaoClaudeBundle\Data\ContentUrls:
         arguments:
