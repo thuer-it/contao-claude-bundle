@@ -72,6 +72,11 @@ class PageRenderer
 	private const BACKEND_TOKEN_SESSION_KEY = '_security_contao_backend';
 
 	/**
+	 * Seitentypen, die Contao weiterleitet statt zu rendern.
+	 */
+	private const REDIRECT_TYPES = array('forward', 'redirect');
+
+	/**
 	 * Globals, die das Rendern einer Frontend-Seite verändert und die nach
 	 * der Unteranfrage wieder den Stand der /mcp-Anfrage haben sollen.
 	 */
@@ -135,7 +140,16 @@ class PageRenderer
 		try {
 			$url = $this->urls->getLiveUrl($page);
 		} catch (\Throwable $exception) {
-			return new RenderedPage(RenderedPage::KIND_NOT_RENDERABLE, message: 'Contao kann für die Seite keine Adresse bilden: '.$exception->getMessage());
+			return new RenderedPage(RenderedPage::KIND_NOT_RENDERABLE, message: 'Contao kann für die Seite keine Adresse bilden: '.($exception->getMessage() ?: 'Das Ziel fehlt oder ist nicht erreichbar.'));
+		}
+
+		// Für Weiterleitungsseiten liefert Contao gleich die Adresse des Ziels.
+		// Sie zu rendern ergäbe die Zielseite oder, bei externen Zielen, ein
+		// falsches 404; gemeldet wird deshalb die Weiterleitung selbst.
+		if (\in_array($page->type, self::REDIRECT_TYPES, true)) {
+			$status = 'temporary' === $page->redirect ? Response::HTTP_SEE_OTHER : Response::HTTP_MOVED_PERMANENTLY;
+
+			return new RenderedPage(RenderedPage::KIND_REDIRECT, statusCode: $status, location: $url);
 		}
 
 		$request = $this->createPreviewRequest($url, serialize($token));

@@ -1,8 +1,8 @@
 # Changelog
 
-## Unveröffentlicht
+## Version 1.1.0 (2026-12-30)
 
-* Add: Lesendes Werkzeug `page_preview` rendert eine Seite wie die Contao-Vorschau mit „Unveröffentlichte anzeigen“ (interne Unteranfrage, kein HTTP, keine frei wählbare Adresse) und liefert Titel, Meta-Description, Robots, Canonical, Überschriften h1–h3 und bereinigten Haupttext oder das HTML (gekürzt ab 100 000 Zeichen); Weiterleitungen, 401/403/404 und Seiten ohne Adresse werden gemeldet. Es gelten Sperrliste und Seitenfreigaben wie bei `preview_url`
+* Add: Lesendes Werkzeug `page_preview` rendert eine Seite wie die Contao-Vorschau mit „Unveröffentlichte anzeigen“ (interne Unteranfrage, kein HTTP, keine frei wählbare Adresse) und liefert Titel, Meta-Description, Robots, Canonical, Überschriften h1–h3 und bereinigten Haupttext oder das HTML (gekürzt ab 100 000 Zeichen); Weiterleitungen (auch Seiten vom Typ interne und externe Weiterleitung, mit Ziel), 401/403/404 und Seiten ohne Adresse werden gemeldet. Es gelten Sperrliste und Seitenfreigaben wie bei `preview_url`
 
 ## Version 1.0.1 (2026-12-10)
 

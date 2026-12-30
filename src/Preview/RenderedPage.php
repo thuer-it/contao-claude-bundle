@@ -40,7 +40,7 @@ final class RenderedPage
 
 	/**
 	 * @param string      $kind        Eine der KIND_-Konstanten
-	 * @param string|null $url         Die aufgerufene Live-Adresse
+	 * @param string|null $url         Die aufgerufene Live-Adresse, null bei Weiterleitungsseiten
 	 * @param int|null    $statusCode  HTTP-Status der Antwort
 	 * @param string|null $html        Der Rumpf der Antwort bei KIND_PAGE
 	 * @param string|null $contentType Content-Type der Antwort

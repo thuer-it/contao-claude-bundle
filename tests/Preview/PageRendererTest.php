@@ -142,6 +142,37 @@ class PageRendererTest extends TestCase
 		$this->assertGreaterThanOrEqual(300, $result->statusCode);
 	}
 
+	/**
+	 * @dataProvider redirectPages
+	 */
+	public function testReportsRedirectPagesWithoutRenderingTheTarget(string $type, string $redirect, int $status): void
+	{
+		$called = false;
+		$page = $this->createMock(PageModel::class);
+		$page->method('__get')->willReturnMap(array(array('type', $type), array('redirect', $redirect)));
+
+		$result = $this->createRenderer(static function () use (&$called): Response {
+			$called = true;
+
+			return new Response();
+		})->render($page);
+
+		$this->assertFalse($called);
+		$this->assertSame(RenderedPage::KIND_REDIRECT, $result->kind);
+		$this->assertSame('https://example.org/entwurf', $result->location);
+		$this->assertSame($status, $result->statusCode);
+		$this->assertNull($result->url);
+	}
+
+	/**
+	 * @return iterable<string, array{string, string, int}>
+	 */
+	public static function redirectPages(): iterable
+	{
+		yield 'intern, dauerhaft' => array('forward', 'permanent', 301);
+		yield 'extern, temporär' => array('redirect', 'temporary', 303);
+	}
+
 	public function testReportsNotFound(): void
 	{
 		$result = $this->createRenderer(static function (): Response {

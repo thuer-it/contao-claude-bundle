@@ -118,6 +118,9 @@ $draftPage = findOrCreate($pdo, 'tl_page', 'alias', 'claude-test-vorschau', arra
 	'type' => 'regular',
 	'published' => 0,
 ));
+// Weiterleitungsseiten: page_preview muss das Ziel melden statt es zu rendern
+$forwardPage = findOrCreate($pdo, 'tl_page', 'alias', 'claude-test-weiterleitung', array('pid' => $root, 'sorting' => 99997, 'tstamp' => $now, 'title' => 'Claude-Test Weiterleitung', 'type' => 'forward', 'jumpTo' => (int) $page['id'], 'redirect' => 'permanent', 'published' => 1));
+$externalPage = findOrCreate($pdo, 'tl_page', 'alias', 'claude-test-extern', array('pid' => $root, 'sorting' => 99998, 'tstamp' => $now, 'title' => 'Claude-Test Extern', 'type' => 'redirect', 'url' => 'https://example.org/ziel', 'redirect' => 'temporary', 'published' => 1));
 $draftArticle = findOrCreate($pdo, 'tl_article', 'alias', 'claude-test-vorschau-artikel', array('pid' => $draftPage, 'sorting' => 128, 'tstamp' => $now, 'title' => 'Claude-Test Vorschau', 'inColumn' => 'main', 'published' => 0));
 findOrCreate($pdo, 'tl_content', 'cssID', 'a:2:{i:0;s:0:"";i:1;s:12:"claude-test4";}', array('pid' => $draftArticle, 'ptable' => 'tl_article', 'sorting' => 128, 'tstamp' => $now, 'type' => 'text', 'text' => '<p>Claude-Test Vorschautext</p>', 'invisible' => 1));
 
@@ -169,7 +172,10 @@ $probes = array(
 	array('tool' => 'page_preview', 'label' => 'page_preview Seite, summary', 'arguments' => array('pageId' => (int) $page['id'])),
 	array('tool' => 'page_preview', 'label' => 'page_preview Seite, html', 'arguments' => array('pageId' => (int) $page['id'], 'mode' => 'html'), 'expectContains' => '<html'),
 	array('tool' => 'page_preview', 'label' => 'page_preview Entwurf zeigt Unveröffentlichtes', 'arguments' => array('pageId' => $draftPage), 'expectContains' => 'Claude-Test Vorschautext'),
-	array('tool' => 'page_preview', 'label' => 'page_preview Startpunkt meldet Weiterleitung', 'arguments' => array('pageId' => $root), 'expectContains' => '"kind": "redirect"'),
+	// Contao 5.3 leitet vom Startpunkt weiter, 5.7 bildet gleich die Adresse der ersten Seite
+	array('tool' => 'page_preview', 'label' => 'page_preview Startpunkt', 'arguments' => array('pageId' => $root), 'expectContains' => '"type": "root"'),
+	array('tool' => 'page_preview', 'label' => 'page_preview interne Weiterleitung', 'arguments' => array('pageId' => $forwardPage), 'expectContains' => '"kind": "redirect"'),
+	array('tool' => 'page_preview', 'label' => 'page_preview externe Weiterleitung', 'arguments' => array('pageId' => $externalPage), 'expectContains' => '"location": "https://example.org/ziel"'),
 	array('tool' => 'record_list', 'label' => 'Sperrliste: tl_user abgewiesen', 'arguments' => array('table' => 'tl_user'), 'expectError' => true),
 	array('tool' => 'record_get', 'label' => 'unbekannte Tabelle abgewiesen', 'arguments' => array('table' => 'tl_gibtsnicht', 'id' => 1), 'expectError' => true),
 	array('tool' => 'record_list', 'label' => 'unbekanntes Feld abgewiesen', 'arguments' => array('table' => 'tl_page', 'filter' => array('gibtsnicht' => 1)), 'expectError' => true),
