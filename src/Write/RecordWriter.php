@@ -111,19 +111,21 @@ class RecordWriter
 	 *                                          wechselnder Elterntabelle (tl_content)
 	 * @param string               $position    „end“ (Vorgabe), „start“ oder „after“
 	 * @param int|null             $afterId     Bei „after“: Datensatz, nach dem eingefügt wird
+	 * @param array<string, string> $columns     Bereits geprüfte Spalten ohne Eingabefeld (WriteDataContainer::setColumn())
+	 * @param callable(int): void|null $onCreated Läuft nach dem Speichern in derselben Transaktion
 	 *
 	 * @return int Die ID des neuen Datensatzes
 	 *
 	 * @throws ToolCallException Mit dem Grund, wenn etwas nicht erlaubt oder ungültig ist
 	 */
-	public function create(string $tool, string $table, array $values, ?int $parentId = null, ?string $parentTable = null, string $position = 'end', ?int $afterId = null): int
+	public function create(string $tool, string $table, array $values, ?int $parentId = null, ?string $parentTable = null, string $position = 'end', ?int $afterId = null, array $columns = array(), ?callable $onCreated = null): int
 	{
-		$fields = array_keys($values);
+		$fields = array_merge(array_keys($values), array_keys($columns));
 		$newId = 0;
 
 		return $this->guard($tool, $table, static function () use (&$newId): int {
 			return $newId;
-		}, $fields, function () use ($table, $values, $parentId, $parentTable, $position, $afterId, &$newId): int {
+		}, $fields, function () use ($table, $values, $parentId, $parentTable, $position, $afterId, $columns, $onCreated, &$newId): int {
 			$dca = $this->assertWritable($table, 'create');
 
 			if (($dca['config']['closed'] ?? false) || ($dca['config']['notCreatable'] ?? false)) {
@@ -156,7 +158,11 @@ class RecordWriter
 				fn (): int => (new WriteDataContainer($table, $module[1]))->createRecord($set),
 			));
 
-			$this->saveValues($table, $newId, $values, $parentTable, $parentId, true);
+			$this->saveValues($table, $newId, $values, $parentTable, $parentId, true, $columns);
+
+			if (null !== $onCreated) {
+				$onCreated($newId);
+			}
 
 			return $newId;
 		});
@@ -169,22 +175,23 @@ class RecordWriter
 	 * @param string               $table  Tabelle
 	 * @param int                  $id     ID des Datensatzes
 	 * @param array<string, mixed> $values Feldwerte in der Form von record_get
+	 * @param array<string, string> $columns Bereits geprüfte Spalten ohne Eingabefeld (WriteDataContainer::setColumn())
 	 *
 	 * @throws ToolCallException Mit dem Grund, wenn etwas nicht erlaubt oder ungültig ist
 	 */
-	public function update(string $tool, string $table, int $id, array $values): void
+	public function update(string $tool, string $table, int $id, array $values, array $columns = array()): void
 	{
-		if (array() === $values) {
+		if (array() === $values && array() === $columns) {
 			throw new ToolCallException('Es wurden keine Felder zum Ändern übergeben.');
 		}
 
-		$this->guard($tool, $table, static fn (): int => $id, array_keys($values), function () use ($table, $id, $values): void {
+		$this->guard($tool, $table, static fn (): int => $id, array_merge(array_keys($values), array_keys($columns)), function () use ($table, $id, $values, $columns): void {
 			$dca = $this->assertWritable($table, 'update');
 			$row = $this->loadRow($table, $id);
 			$this->assertFieldsWritable($table, $dca, $values, false);
 
 			$parentTable = $this->getRowParentTable($dca, $row);
-			$this->saveValues($table, $id, $values, $parentTable, (int) ($row['pid'] ?? 0), false);
+			$this->saveValues($table, $id, $values, $parentTable, (int) ($row['pid'] ?? 0), false, $columns);
 		});
 	}
 
@@ -365,10 +372,11 @@ class RecordWriter
 	 * @param string|null          $parentTable Elterntabelle bei wechselnder Elterntabelle
 	 * @param int                  $parentId    Elterndatensatz, für CURRENT_ID unter 4.13
 	 * @param bool                 $isNew       Ob der Datensatz gerade angelegt wurde
+	 * @param array<string, string> $columns     Bereits geprüfte Spalten ohne Eingabefeld
 	 *
 	 * @throws ToolCallException Mit allen Feldfehlern
 	 */
-	private function saveValues(string $table, int $id, array $values, ?string $parentTable, int $parentId, bool $isNew): void
+	private function saveValues(string $table, int $id, array $values, ?string $parentTable, int $parentId, bool $isNew, array $columns = array()): void
 	{
 		$dca = $this->tableAccess->loadDca($table) ?? array();
 		$post = array();
@@ -380,7 +388,7 @@ class RecordWriter
 		$module = $this->findModule($table, $parentTable);
 		$get = array('do' => $module[0], 'table' => $table, 'act' => 'edit', 'id' => $id);
 
-		$this->withParentTable($table, $dca, $parentTable, fn () => $this->environment->run($get, $post, $table, $parentId, function () use ($table, $id, $dca, $values, $module, $isNew): void {
+		$this->withParentTable($table, $dca, $parentTable, fn () => $this->environment->run($get, $post, $table, $parentId, function () use ($table, $id, $dca, $values, $module, $isNew, $columns): void {
 			$dc = new WriteDataContainer($table, $module[1]);
 			$dc->beginEdit($id);
 
@@ -423,6 +431,10 @@ class RecordWriter
 
 			if (array() !== $errors) {
 				throw new ToolCallException(($isNew ? 'Nicht angelegt' : 'Nicht gespeichert').", Contao hat Werte abgelehnt:\n- ".implode("\n- ", $errors));
+			}
+
+			foreach ($columns as $column => $content) {
+				$dc->setColumn($column, $content);
 			}
 
 			$dc->finishEdit();

@@ -31,6 +31,7 @@ services:
             - '../../DependencyInjection/'
             - '../../Resources/'
             - '../../Backend/ConnectionsModule.php'
+            - '../../Data/CustomElementMapper.php'
             - '../../Mcp/HttpBridge.php'
             - '../../OAuth/OAuthClient.php'
             - '../../OAuth/OAuthException.php'
@@ -42,6 +43,11 @@ services:
             - '../../Security/LoginFailedException.php'
             - '../../Write/CapturedRedirect.php'
             - '../../Write/WriteDataContainer.php'
+
+    # PCT CustomElements ist eine eigene, nicht vorausgesetzte Erweiterung
+    Schachbulle\ContaoClaudeBundle\Data\CustomElements:
+        arguments:
+            $kernelBundles: '%kernel.bundles%'
 
     # Den Dienst gibt es erst ab Contao 5; unter 4.13 bleibt das Argument null
     Schachbulle\ContaoClaudeBundle\Data\ContentUrls:

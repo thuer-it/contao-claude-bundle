@@ -89,6 +89,12 @@ class ValueConverter
 			return self::isTrue($value) ? '1' : '';
 		}
 
+		// Optionslisten und ähnliche Tabellen: jede Zeile ist selbst eine Liste
+		// (value, label …). Der Assistent erwartet sie unverändert.
+		if (\is_array($value) && array() !== $value && array() === array_filter($value, static fn ($entry): bool => !\is_array($entry))) {
+			return $value;
+		}
+
 		if (\in_array($inputType, array('checkbox', 'checkboxWizard'), true) || ('select' === $inputType && $multiple)) {
 			return array_map('strval', self::toList($value));
 		}
