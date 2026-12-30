@@ -108,6 +108,19 @@ $draft = findOrCreate($pdo, 'tl_news', 'headline', 'Claude-Test: Entwurf', array
 	'published' => 0,
 ));
 
+// Unveröffentlichte Seite mit unveröffentlichtem Artikel und verstecktem
+// Element: page_preview muss den Text trotzdem liefern
+$draftPage = findOrCreate($pdo, 'tl_page', 'alias', 'claude-test-vorschau', array(
+	'pid' => $root,
+	'sorting' => 99999,
+	'tstamp' => $now,
+	'title' => 'Claude-Test Vorschau',
+	'type' => 'regular',
+	'published' => 0,
+));
+$draftArticle = findOrCreate($pdo, 'tl_article', 'alias', 'claude-test-vorschau-artikel', array('pid' => $draftPage, 'sorting' => 128, 'tstamp' => $now, 'title' => 'Claude-Test Vorschau', 'inColumn' => 'main', 'published' => 0));
+findOrCreate($pdo, 'tl_content', 'cssID', 'a:2:{i:0;s:0:"";i:1;s:12:"claude-test4";}', array('pid' => $draftArticle, 'ptable' => 'tl_article', 'sorting' => 128, 'tstamp' => $now, 'type' => 'text', 'text' => '<p>Claude-Test Vorschautext</p>', 'invisible' => 1));
+
 $headline = serialize(array('value' => 'Claude-Test Zwischenüberschrift', 'unit' => 'h2'));
 findOrCreate($pdo, 'tl_content', 'cssID', 'a:2:{i:0;s:0:"";i:1;s:12:"claude-test1";}', array('pid' => $published, 'ptable' => 'tl_news', 'sorting' => 128, 'tstamp' => $now, 'type' => 'headline', 'headline' => $headline));
 findOrCreate($pdo, 'tl_content', 'cssID', 'a:2:{i:0;s:0:"";i:1;s:12:"claude-test2";}', array('pid' => $published, 'ptable' => 'tl_news', 'sorting' => 256, 'tstamp' => $now, 'type' => 'text', 'text' => '<p>Der Text der Claude-Testnachricht mit <strong>Max Mustermann</strong>.</p>'));
@@ -153,6 +166,10 @@ $probes = array(
 	array('tool' => 'record_history', 'label' => 'record_history', 'arguments' => array('table' => $version['fromTable'], 'id' => (int) $version['pid'])),
 	array('tool' => 'preview_url', 'label' => 'preview_url Seite', 'arguments' => array('table' => 'tl_page', 'id' => (int) $page['id'])),
 	array('tool' => 'preview_url', 'label' => 'preview_url Nachricht', 'arguments' => array('table' => 'tl_news', 'id' => $draft)),
+	array('tool' => 'page_preview', 'label' => 'page_preview Seite, summary', 'arguments' => array('pageId' => (int) $page['id'])),
+	array('tool' => 'page_preview', 'label' => 'page_preview Seite, html', 'arguments' => array('pageId' => (int) $page['id'], 'mode' => 'html'), 'expectContains' => '<html'),
+	array('tool' => 'page_preview', 'label' => 'page_preview Entwurf zeigt Unveröffentlichtes', 'arguments' => array('pageId' => $draftPage), 'expectContains' => 'Claude-Test Vorschautext'),
+	array('tool' => 'page_preview', 'label' => 'page_preview Startpunkt meldet Weiterleitung', 'arguments' => array('pageId' => $root), 'expectContains' => '"kind": "redirect"'),
 	array('tool' => 'record_list', 'label' => 'Sperrliste: tl_user abgewiesen', 'arguments' => array('table' => 'tl_user'), 'expectError' => true),
 	array('tool' => 'record_get', 'label' => 'unbekannte Tabelle abgewiesen', 'arguments' => array('table' => 'tl_gibtsnicht', 'id' => 1), 'expectError' => true),
 	array('tool' => 'record_list', 'label' => 'unbekanntes Feld abgewiesen', 'arguments' => array('table' => 'tl_page', 'filter' => array('gibtsnicht' => 1)), 'expectError' => true),
@@ -169,6 +186,8 @@ $editorProbes = array(
 	array('tool' => 'file_list', 'label' => 'Redakteur: file_list zeigt Freigaben'),
 	array('tool' => 'record_list', 'label' => 'Redakteur: tl_content nur Freigegebenes', 'arguments' => array('table' => 'tl_content', 'fields' => array('ptable', 'pid', 'type'), 'limit' => 100)),
 	array('tool' => 'record_list', 'label' => 'Redakteur: tl_layout ohne Modulrecht abgewiesen', 'arguments' => array('table' => 'tl_layout'), 'expectError' => true),
+	array('tool' => 'page_preview', 'label' => 'Redakteur: page_preview freigegebene Seite', 'arguments' => array('pageId' => (int) $page['id'])),
+	array('tool' => 'page_preview', 'label' => 'Redakteur: page_preview fremde Seite abgewiesen', 'arguments' => array('pageId' => $otherPage), 'expectError' => true),
 	array('tool' => 'record_get', 'label' => 'Redakteur: fremde Seite abgewiesen', 'arguments' => array('table' => 'tl_page', 'id' => $otherPage), 'expectError' => true),
 );
 
@@ -181,6 +200,7 @@ echo json_encode(array(
 	'otherPage' => $otherPage,
 	'archive' => $archive,
 	'news' => array($published, $draft),
+	'draftPage' => $draftPage,
 	'group' => $group,
 	'editor' => $editor,
 	'folder' => $folder['path'],
